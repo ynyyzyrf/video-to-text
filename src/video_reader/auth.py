@@ -1,0 +1,43 @@
+"""Validate the platform bearer server-side; never trust client-supplied user IDs."""
+import hashlib
+import time
+import httpx
+from fastapi import HTTPException
+
+
+class PlatformIdentity:
+    def __init__(self, transport=None):
+        self.transport = transport
+        self.cache = {}
+
+    async def user(self, authorization: str, cfg):
+        if not cfg.auth_userinfo_url:
+            if cfg.environment != 'local':
+                raise HTTPException(503, '服務身份驗證未配置')
+            return 'local'
+        if not authorization.startswith('Bearer ') or len(authorization) < 10:
+            raise HTTPException(401, '請重新登入DaoStore')
+        digest = hashlib.sha256(authorization.encode()).hexdigest()
+        key = (cfg.auth_userinfo_url, digest)
+        cached = self.cache.get(key)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
+        try:
+            async with httpx.AsyncClient(timeout=10, transport=self.transport, follow_redirects=False) as client:
+                response = await client.get(cfg.auth_userinfo_url, headers={'Authorization': authorization})
+            if response.status_code in {401,403}:
+                raise HTTPException(401, '登入已失效，請重新開啟應用')
+            if response.status_code != 200:
+                raise HTTPException(503, '身份服務暫時無法使用')
+            payload = response.json()
+            data = payload.get('data') if isinstance(payload, dict) else None
+            user_id = data.get('userId') if isinstance(data, dict) else None
+            if not isinstance(user_id, (str,int)) or isinstance(user_id, bool) or not str(user_id).strip():
+                raise HTTPException(401, '身份服務沒有返回有效用戶')
+        except (httpx.HTTPError, ValueError):
+            raise HTTPException(503, '身份服務暫時無法使用') from None
+        if len(self.cache) >= 1024:
+            self.cache = {k:v for k,v in self.cache.items() if v[0] > time.monotonic()}
+            if len(self.cache) >= 1024: self.cache.clear()
+        self.cache[key] = (time.monotonic() + 30, str(user_id))
+        return str(user_id)

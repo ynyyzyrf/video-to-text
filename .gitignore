@@ -1,0 +1,16 @@
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+deploy/backend.env
+*.pem
+*.key
+# Runtime and generated files
+.venv/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+data/
+*.log

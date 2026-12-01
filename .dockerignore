@@ -1,0 +1,10 @@
+.env
+.env.*
+deploy/backend.env
+.git
+.venv
+data
+tests
+static
+__pycache__
+.pytest_cache
