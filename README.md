@@ -60,7 +60,13 @@ Windows 可用 `Copy-Item .env.example .env`。`.env` 自行填寫，禁止提�
 | POST /api/videos/{id}/cancel | 取消等待中的任務 |
 | GET /api/videos/{id}/download/{kind} | 下載 transcript、summary、xmind 或 evidence |
 
-正式模式的 `/api/*` 請求使用 `Authorization: Bearer <平台短期令牌>`。變更請求另需 `X-Video-Reader: 1`，並通過來源校驗。請勿把模型密鑰交給瀏覽器。
+正式模式的 `/api/*` 接受兩種身份：瀏覽器使用 `Authorization: Bearer <平台短期令牌>`；服務端整合可使用 `X-API-Key: <VIDEO_READER_API_KEY>`。變更請求另需 `X-Video-Reader: 1`，並通過來源校驗。
+
+`VIDEO_READER_API_KEY` 與模型用的 `OPENAI_API_KEY` 分開配置，至少 32 個無空白 ASCII 字元，可用 `python -c "import secrets; print(secrets.token_urlsafe(48))"` 產生。真值只存部署平台的服務端環境變量及調用端的服務端 secret，不能放入靜態前端、URL 或 Git。缺少／錯誤 key 均返回 401；只要配置了 key，即使 local 模式也不再允許匿名存取。
+
+服務端調用使用獨立身份 `service:<VIDEO_READER_CLIENT_ID>`，預設 client ID 為 `default`；不會取得既有 local 或平台用戶的任務。保留 client ID 即可輪換 key 而不失去原任務。平台用戶仍各自隔離，使用平台登入時應繼續配置 `AUTH_USERINFO_URL`。正式 key-only 服務可不設定該項，但仍必須配置 PostgreSQL 及明確的 `CORS_ORIGINS`。
+
+CORS 支持 `Authorization`、`X-API-Key`、`Content-Type` 和 `X-Video-Reader`；只允許配置的前端 origin，無萬用符號，不允許跨站 cookie。`GET /healthz` 可匿名查詢健康狀態，不返回 key。請勿把模型或服務 API key 交給瀏覽器。
 
 ## 驗證範圍
 

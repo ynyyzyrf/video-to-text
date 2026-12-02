@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 @dataclass(frozen=True)
 class Settings:
     api_key: str = field(default="", repr=False)
+    service_api_key: str = field(default="", repr=False)
+    service_client_id: str = 'default'
     database_url: str = field(default="", repr=False)
     environment: str = "local"
     auth_userinfo_url: str = ""
@@ -41,6 +43,8 @@ class Settings:
             data = ROOT / data
         cfg = cls(
             api_key=get("OPENAI_API_KEY", ""),
+            service_api_key=get("VIDEO_READER_API_KEY", ""),
+            service_client_id=get("VIDEO_READER_CLIENT_ID", "default"),
             database_url=get("DATABASE_URL", ""),
             environment=get("APP_ENV", "local"),
             auth_userinfo_url=get("AUTH_USERINFO_URL", ""),
@@ -64,8 +68,12 @@ class Settings:
         url = urlsplit(cfg.base_url)
         if cfg.environment not in {"local", "production"}:
             raise ValueError("APP_ENV 必須是local或production")
-        if cfg.environment == 'production' and (not cfg.database_url or not cfg.auth_userinfo_url or not cfg.cors_origins):
-            raise ValueError("正式服務必須配置DATABASE_URL、AUTH_USERINFO_URL及CORS_ORIGINS")
+        if cfg.environment == 'production' and (not cfg.database_url or not (cfg.auth_userinfo_url or cfg.service_api_key) or not cfg.cors_origins):
+            raise ValueError("正式服務必須配置DATABASE_URL、身份驗證及CORS_ORIGINS")
+        if cfg.service_api_key and (len(cfg.service_api_key) < 32 or not cfg.service_api_key.isascii() or any(c.isspace() for c in cfg.service_api_key)):
+            raise ValueError("VIDEO_READER_API_KEY 至少32個無空白ASCII字元")
+        if not cfg.service_client_id or len(cfg.service_client_id) > 64 or not all(c in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_' for c in cfg.service_client_id):
+            raise ValueError("VIDEO_READER_CLIENT_ID 只接受字母、數字、連字號及底線")
         if cfg.auth_userinfo_url:
             auth_url = urlsplit(cfg.auth_userinfo_url)
             if auth_url.scheme != 'https' or not auth_url.hostname or auth_url.username or auth_url.password or auth_url.query or auth_url.fragment:

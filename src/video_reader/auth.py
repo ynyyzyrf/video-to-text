@@ -1,5 +1,6 @@
 """Validate the platform bearer server-side; never trust client-supplied user IDs."""
 import hashlib
+import hmac
 import time
 import httpx
 from fastapi import HTTPException
@@ -10,8 +11,15 @@ class PlatformIdentity:
         self.transport = transport
         self.cache = {}
 
-    async def user(self, authorization: str, cfg):
+    async def user(self, authorization: str, cfg, service_key: str = ''):
+        # A supplied but invalid key must never downgrade to anonymous/local identity.
+        if service_key:
+            if not cfg.service_api_key or not hmac.compare_digest(service_key.encode(), cfg.service_api_key.encode()):
+                raise HTTPException(401, 'API key無效')
+            return 'service:' + cfg.service_client_id
         if not cfg.auth_userinfo_url:
+            if cfg.service_api_key:
+                raise HTTPException(401, '請提供有效的API key')
             if cfg.environment != 'local':
                 raise HTTPException(503, '服務身份驗證未配置')
             return 'local'

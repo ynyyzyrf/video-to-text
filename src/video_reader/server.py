@@ -7,6 +7,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from .config import ROOT, Settings
 from .pipeline import Runner
 from .task_queue import TaskQueue
@@ -32,6 +33,23 @@ def create_app(settings_factory=Settings.load, auth_transport=None) -> FastAPI:
             await service.stop()
 
     app = FastAPI(title="視頻速讀驗證", lifespan=lifespan)
+    def openapi():
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+        schema.setdefault('components', {})['securitySchemes'] = {
+            'ApiKeyAuth': {'type':'apiKey','in':'header','name':'X-API-Key'},
+            'PlatformToken': {'type':'http','scheme':'bearer'},
+        }
+        for path, operations in schema['paths'].items():
+            if path.startswith('/api/'):
+                for method, operation in operations.items():
+                    operation['security'] = [{'ApiKeyAuth':[]},{'PlatformToken':[]}]
+                    if method in {'post','put','patch','delete'}:
+                        operation.setdefault('parameters', []).append({'name':'X-Video-Reader','in':'header','required':True,'schema':{'type':'string','enum':['1'],'default':'1'}})
+        app.openapi_schema = schema
+        return schema
+    app.openapi = openapi
     if settings_factory().environment == 'local' and (ROOT / 'static').is_dir():
         app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
 
@@ -42,7 +60,7 @@ def create_app(settings_factory=Settings.load, auth_transport=None) -> FastAPI:
             if not app.state.worker_service.ready:
                 return JSONResponse({'detail':'視頻服務正在恢復，請稍後重試'},status_code=503)
             try:
-                request.state.user_id = await identity.user(request.headers.get('authorization', ''), cfg)
+                request.state.user_id = await identity.user(request.headers.get('authorization', ''), cfg, request.headers.get('x-api-key', ''))
             except HTTPException as exc:
                 return JSONResponse({'detail': exc.detail}, status_code=exc.status_code)
         if request.method in {"POST", "DELETE", "PUT", "PATCH"}:
@@ -249,7 +267,7 @@ def create_app(settings_factory=Settings.load, auth_transport=None) -> FastAPI:
 
     app.add_middleware(UploadGuard,settings_factory=settings_factory,queue=queue)
     app.add_middleware(CORSMiddleware, allow_origins=list(settings_factory().cors_origins),
-                       allow_methods=['GET','POST','OPTIONS'], allow_headers=['Authorization','Content-Type','X-Video-Reader'],
+                       allow_methods=['GET','POST','OPTIONS'], allow_headers=['Authorization','Content-Type','X-Video-Reader','X-API-Key'],
                        expose_headers=['Content-Disposition'], allow_credentials=False)
     return app
 
