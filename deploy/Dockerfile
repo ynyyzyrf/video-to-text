@@ -11,4 +11,4 @@ RUN pip install --no-cache-dir . && groupadd --gid 10001 appreader \
 ENV TMPDIR=/data/spool
 USER appreader
 EXPOSE 8000
-CMD ["uvicorn", "video_reader.server:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log", "--timeout-graceful-shutdown", "30"]
+CMD ["sh", "-c", "exec uvicorn video_reader.server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-access-log --timeout-graceful-shutdown 30"]
