@@ -189,6 +189,17 @@ def test_llm_does_not_accept_partial_output(cfg, status, text, code):
     assert err.value.code == code
 
 
+def test_short_summary_accepts_schema_valid_empty_topics(cfg):
+    summary = {**SUMMARY, 'topics': [], 'action_items': ['核對交接照片。']}
+    response = SimpleNamespace(status='completed', id='short', output_text=json.dumps(summary), usage=None)
+    client = SimpleNamespace(responses=SimpleNamespace(create=lambda **kwargs: response))
+    result, _ = asyncio.run(LLMClient(cfg, client).summarize('核對交接照片。'))
+    assert result == summary
+    assert result['topics'] == []
+    from video_reader.summary_model import normalize_summary
+    assert normalize_summary(result)['topics'][0]['overview'] == summary['detailed_summary']
+
+
 def test_failure_retry_reuses_transcript_and_cleans_media(video, cfg):
     asr, llm = FakeASR(), FakeLLM(fail=True)
     r = Runner(cfg, asr, llm)

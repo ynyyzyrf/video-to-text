@@ -131,7 +131,7 @@ class LLMClient:
                 if not isinstance(summary[key], list) or any(not isinstance(x, str) for x in summary[key]):
                     raise PipelineError("llm_invalid_schema", "總結列表字段無效")
             topics = summary["topics"]
-            if not isinstance(topics, list) or not topics:
+            if not isinstance(topics, list):
                 raise PipelineError("llm_invalid_schema", "總結主題字段無效")
             for topic in topics:
                 if (not isinstance(topic, dict) or set(topic) != {"title", "overview", "points"}
