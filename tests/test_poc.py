@@ -161,7 +161,7 @@ def test_responses_api_wire_contract(cfg):
         body = json.loads(request.read())
         assert request.url.path == "/v1/responses"
         assert body["model"] == "gpt-6-luna"
-        assert body["input"] == "原始逐字稿"
+        assert json.loads(body["input"]) == {"transcript": "原始逐字稿"}
         assert body["store"] is False and "tools" not in body
         assert body["text"]["format"]["type"] == "json_schema"
         return httpx.Response(200, json={"id": "resp_test", "object": "response", "created_at": 0,
