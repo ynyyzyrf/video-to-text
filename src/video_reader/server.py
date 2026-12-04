@@ -40,11 +40,12 @@ def create_app(settings_factory=Settings.load, auth_transport=None) -> FastAPI:
         schema.setdefault('components', {})['securitySchemes'] = {
             'ApiKeyAuth': {'type':'apiKey','in':'header','name':'X-API-Key'},
             'PlatformToken': {'type':'http','scheme':'bearer'},
+            'OmeToken': {'type':'http','scheme':'bearer','description':'OME access token injected server-side by the DaoStore gateway'},
         }
         for path, operations in schema['paths'].items():
             if path.startswith('/api/'):
                 for method, operation in operations.items():
-                    operation['security'] = [{'ApiKeyAuth':[]},{'PlatformToken':[]}]
+                    operation['security'] = [{'ApiKeyAuth':[],'OmeToken':[]},{'PlatformToken':[]}]
                     if method in {'post','put','patch','delete'}:
                         operation.setdefault('parameters', []).append({'name':'X-Video-Reader','in':'header','required':True,'schema':{'type':'string','enum':['1'],'default':'1'}})
         app.openapi_schema = schema
@@ -60,7 +61,9 @@ def create_app(settings_factory=Settings.load, auth_transport=None) -> FastAPI:
             if not app.state.worker_service.ready:
                 return JSONResponse({'detail':'視頻服務正在恢復，請稍後重試'},status_code=503)
             try:
-                request.state.user_id = await identity.user(request.headers.get('authorization', ''), cfg, request.headers.get('x-api-key', ''))
+                user = await identity.profile(request.headers.get('authorization', ''), cfg, request.headers.get('x-api-key', ''))
+                request.state.user_id = user.owner_id
+                request.state.user_name = user.display_name
             except HTTPException as exc:
                 return JSONResponse({'detail': exc.detail}, status_code=exc.status_code)
         if request.method in {"POST", "DELETE", "PUT", "PATCH"}:
@@ -105,6 +108,10 @@ def create_app(settings_factory=Settings.load, auth_transport=None) -> FastAPI:
                 return JSONResponse({'status':'unavailable'},status_code=503)
         return {'status':'ok','storage':'postgresql' if r.cfg.database_url else 'local-files'}
 
+    @app.get('/api/identity')
+    async def current_identity(request: Request):
+        return {'owner_id':request.state.user_id,'display_name':request.state.user_name}
+
     @app.get("/api/config")
     async def config():
         cfg = settings_factory()
@@ -144,7 +151,7 @@ def create_app(settings_factory=Settings.load, auth_transport=None) -> FastAPI:
         suffix = Path(name).suffix.lower()
         if suffix not in {".mp4", ".mov"}:
             raise HTTPException(415, "只支持 MP4、MOV")
-        state = r.create(name, request.state.user_id)
+        state = r.create(name, request.state.user_id, request.state.user_name)
         job_id = state["id"]
         try:
             queue.reserve(job_id, r.cfg.queue_max_pending)

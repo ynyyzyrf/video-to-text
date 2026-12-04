@@ -15,6 +15,7 @@ class Settings:
     database_url: str = field(default="", repr=False)
     environment: str = "local"
     auth_userinfo_url: str = ""
+    ome_userinfo_url: str = "https://ome-account.omenow.com/connect/userinfo"
     cors_origins: tuple[str, ...] = ()
     base_url: str = "https://api.openai.com/v1"
     asr_model: str = "gpt-transcribe"
@@ -48,6 +49,7 @@ class Settings:
             database_url=get("DATABASE_URL", ""),
             environment=get("APP_ENV", "local"),
             auth_userinfo_url=get("AUTH_USERINFO_URL", ""),
+            ome_userinfo_url=get("OME_USERINFO_URL", "https://ome-account.omenow.com/connect/userinfo"),
             cors_origins=tuple(x.strip() for x in get("CORS_ORIGINS", "").split(',') if x.strip()),
             base_url=get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
             asr_model=get("ASR_MODEL", "gpt-transcribe"),
@@ -74,10 +76,12 @@ class Settings:
             raise ValueError("VIDEO_READER_API_KEY 至少32個無空白ASCII字元")
         if not cfg.service_client_id or len(cfg.service_client_id) > 64 or not all(c in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_' for c in cfg.service_client_id):
             raise ValueError("VIDEO_READER_CLIENT_ID 只接受字母、數字、連字號及底線")
-        if cfg.auth_userinfo_url:
-            auth_url = urlsplit(cfg.auth_userinfo_url)
+        for userinfo_url in (cfg.auth_userinfo_url, cfg.ome_userinfo_url):
+            if not userinfo_url:
+                continue
+            auth_url = urlsplit(userinfo_url)
             if auth_url.scheme != 'https' or not auth_url.hostname or auth_url.username or auth_url.password or auth_url.query or auth_url.fragment:
-                raise ValueError("AUTH_USERINFO_URL 必須是無憑據的HTTPS地址")
+                raise ValueError("身份驗證接口必須是無憑據的HTTPS地址")
         for origin in cfg.cors_origins:
             value = urlsplit(origin)
             if origin == '*' or value.path or value.query or value.fragment or value.username or value.password or not value.hostname:

@@ -14,7 +14,7 @@ docker compose --env-file deploy/backend.env -f deploy/compose.yml up -d --build
 
 API預設只綁主機 `127.0.0.1:8766`，資料庫不映射主機端口。由現有反向代理為API網域提供HTTPS，允許最大5GiB請求並關閉上傳緩衝／將請求超時設至至少3600秒。前端上傳後即輪詢任務狀態，頁面關閉不影響已提交任務。
 
-正式模式必須同時配置 `DATABASE_URL`、`AUTH_USERINFO_URL`、`CORS_ORIGINS`。認證地址是DaoStore平台 `GET /api/v1/auth/me`：後端轉交前端的平台短期Bearer，要求HTTP200且返回 `data.userId`；不信任前端傳入的userId。身份查詢最多緩存30秒，具體平台域名及正式SSO仍需部署時聯調。
+正式模式必須配置 `DATABASE_URL`、`CORS_ORIGINS` 及身份驗證。原直連前端使用 `AUTH_USERINFO_URL`（DaoStore `GET /api/v1/auth/me`，返回 `data.userId`）。經 DaoStore gateway 的請求同時需要服務 API key 及服務端注入的 OME token，由 `OME_USERINFO_URL`（預設 `https://ome-account.omenow.com/connect/userinfo`）驗證 `sub`。身份查詢最多緩存 30 秒，故障時拒絕存取；不信任前端自行傳入的 userId 或人名。
 
 `CORS_ORIGINS` 是靜態前端的實際origin，不能帶路徑或尾斜線，不能用 `*`。本機跨域測試可在local環境設定 `http://127.0.0.1:5178`；正式模式僅接受HTTPS。
 
@@ -42,4 +42,15 @@ python -m video_reader.migrate --owner-id 實際DaoStore用戶ID
 
 匯入只複製終態任務及結果，不刪原文件，不重新調用模型。原本無用戶身份的本機紀錄不會自動指派給任何正式用戶。
 
-驗證範圍見根目錄 README。真實120分鐘ASR完整識別、正式SSO／網域、容器構建及線上部署尚待實際環境驗證。
+## 舊共用帳號影片歸屬
+
+新版不再接受只有 API key 的共用服務身份。先配合前端改用 `{{OME_ACCESS_TOKEN}}`，並以目標登入者經網關查詢 `GET /api/identity`，核對唯一 ID 和名稱。使用者已指定既有共用影片歸 MAG.H，但不能以名稱猜測 OME sub。
+
+在正式服務容器執行以下命令，預設只預覽清單；核對後加 `--apply`。必須填上實際驗證過的 `ome:<sub>`：
+
+```bash
+python -m video_reader.reassign_owner --from-owner service:default --to-owner 'ome:VERIFIED_SUB' --display-name 'MAG.H'
+python -m video_reader.reassign_owner --from-owner service:default --to-owner 'ome:VERIFIED_SUB' --display-name 'MAG.H' --apply
+```
+
+單一交易同步更新資料庫所有者及 state JSON，保留 job ID、轉寫、總結和其他用戶資料。每筆 state 保存 `ownership_migration.from_owner_id` 和時間作稽核；重跑不重複遷移。不可把平台 `usr_...` ID 當作 OME sub。身份與舊片遷移需正式登入聯調後確認；52 項後端測試已通過，含真實本機 PostgreSQL 的同名用戶隔離及遷移測試。

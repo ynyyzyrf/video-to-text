@@ -108,6 +108,46 @@ def test_postgres_owner_isolation_and_cors(pgcfg):
             'Access-Control-Request-Method':'POST'}).headers
 
 
+def test_ome_users_with_the_same_name_are_isolated_in_postgres(pgcfg):
+    from test_ome_identity import KEY, transport
+    from video_reader.auth import PlatformIdentity
+    cfg=replace(pgcfg,service_api_key=KEY)
+    auth=httpx.MockTransport(transport)
+    alice=asyncio.run(PlatformIdentity(auth).user('Bearer alice-token',cfg,KEY))
+    runner=Runner(cfg);job=runner.create('交接影片.mp4',alice)
+    runner.update(job['id'],stage='completed')
+    with TestClient(create_app(lambda:cfg,auth_transport=auth)) as client:
+        a={'X-API-Key':KEY,'Authorization':'Bearer alice-token','X-Video-Reader':'1'}
+        b={**a,'Authorization':'Bearer bob-token'}
+        assert [s['id'] for s in client.get('/api/videos',headers=a).json()]==[job['id']]
+        assert client.get('/api/videos',headers=b).json()==[]
+        for suffix in ['', '/result','/download/evidence']:
+            assert client.get(f"/api/videos/{job['id']}"+suffix,headers=b).status_code==404
+        assert client.post(f"/api/videos/{job['id']}/retry-summary",headers=b).status_code==404
+
+
+def test_legacy_reassignment_is_explicit_atomic_and_preserves_artifacts(pgcfg):
+    from video_reader.reassign_owner import reassign
+    runner=Runner(pgcfg)
+    legacy=runner.create('舊交接影片.mp4','service:default');runner.update(legacy['id'],stage='completed')
+    runner.store.write_artifact(legacy['id'],'transcript.txt','保留原轉寫')
+    other=runner.create('其他用戶影片.mp4','ome:bob')
+    plan=reassign(runner.store,'service:default','ome:mag','MAG.H')
+    assert plan['count']==1 and plan['applied'] is False
+    assert runner.store.list('ome:mag')==[]
+    result=reassign(runner.store,'service:default','ome:mag','MAG.H',True)
+    assert result['count']==1 and result['applied'] is True
+    state=runner.get(legacy['id'])
+    assert state['owner_id']=='ome:mag' and state['owner_name']=='MAG.H'
+    assert state['ownership_migration']['from_owner_id']=='service:default'
+    assert runner.store.list('service:default')==[]
+    assert [s['id'] for s in runner.store.list('ome:mag')]==[legacy['id']]
+    assert runner.store.read_artifact(legacy['id'],'transcript.txt')=='保留原轉寫'
+    assert runner.get(other['id'])['owner_id']=='ome:bob'
+    assert reassign(runner.store,'service:default','ome:mag','MAG.H',True)['count']==0
+    with pytest.raises(ValueError):reassign(runner.store,'ome:bob','ome:mag','MAG.H',True)
+
+
 def test_stage_transaction_rolls_back_results_and_availability(pgcfg):
     r=Runner(pgcfg);job=r.create('交易測試.mp4')
     with pytest.raises(psycopg.errors.NotNullViolation):
