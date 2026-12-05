@@ -50,6 +50,7 @@ Windows 可用 `Copy-Item .env.example .env`。`.env` 自行填寫，禁止提�
 
 | 方法及路徑 | 用途 |
 | --- | --- |
+| GET /api/identity | 當前已驗證用戶的唯一 ID 與顯示名稱 |
 | GET /api/config | 查詢公開配置及限制 |
 | POST /api/videos | multipart 文件上傳並加入隊列，字段名 `file` |
 | GET /api/videos | 當前用戶的任務列表 |
@@ -60,11 +61,15 @@ Windows 可用 `Copy-Item .env.example .env`。`.env` 自行填寫，禁止提�
 | POST /api/videos/{id}/cancel | 取消等待中的任務 |
 | GET /api/videos/{id}/download/{kind} | 下載 transcript、summary、xmind 或 evidence |
 
-正式模式的 `/api/*` 接受兩種身份：瀏覽器使用 `Authorization: Bearer <平台短期令牌>`；服務端整合可使用 `X-API-Key: <VIDEO_READER_API_KEY>`。變更請求另需 `X-Video-Reader: 1`，並通過來源校驗。
+正式模式的 `/api/*` 接受兩條身份鏈路：原有直連前端使用 `Authorization: Bearer <平台短期令牌>`，由 `AUTH_USERINFO_URL` 驗證；DaoStore gateway 整合同時使用 `X-API-Key: <VIDEO_READER_API_KEY>` 及 `Authorization: Bearer <目前使用者的 OME access token>`，由 `OME_USERINFO_URL` 驗證。變更請求另需 `X-Video-Reader: 1`，並通過來源校驗。
 
 `VIDEO_READER_API_KEY` 與模型用的 `OPENAI_API_KEY` 分開配置，至少 32 個無空白 ASCII 字元，可用 `python -c "import secrets; print(secrets.token_urlsafe(48))"` 產生。真值只存部署平台的服務端環境變量及調用端的服務端 secret，不能放入靜態前端、URL 或 Git。缺少／錯誤 key 均返回 401；只要配置了 key，即使 local 模式也不再允許匿名存取。
 
-服務端調用使用獨立身份 `service:<VIDEO_READER_CLIENT_ID>`，預設 client ID 為 `default`；不會取得既有 local 或平台用戶的任務。保留 client ID 即可輪換 key 而不失去原任務。平台用戶仍各自隔離，使用平台登入時應繼續配置 `AUTH_USERINFO_URL`。正式 key-only 服務可不設定該項，但仍必須配置 PostgreSQL 及明確的 `CORS_ORIGINS`。
+共用 API key 只識別應用，不再授予 `service:<client>` 共用帳號。只有 key、缺少或無效 OME token 都返回 401。`OME_USERINFO_URL` 預設 `https://ome-account.omenow.com/connect/userinfo`；後端驗證後以 `ome:<sub>` 隔離影片，`name` 只記為 `owner_name` 供顯示，同名用戶仍分開。拒絕信任自傳 userId／人名，身份服務故障時不回退共用帳號。有效身份快取 30 秒。原平台身份的歷史資料仍保留，不自動混合兩種身份 ID。
+
+前端網關元資料只傳 `X-API-Key: {{VIDEO_READER_API_KEY}}` 和 `Authorization: Bearer {{OME_ACCESS_TOKEN}}`；真值在服務端注入，平台 JWT 只驗證外層網關請求。所有列表、詳情、轉寫、下載、重試、取消及排隊接口沿用同一所有權檢查。
+
+舊共用影片不會自動指派。取得並核對目標帳號的 `/api/identity` 後，按 [部署說明](deploy/README.md) 明確遷移；不刪影片、不重新分析。
 
 CORS 支持 `Authorization`、`X-API-Key`、`Content-Type` 和 `X-Video-Reader`；只允許配置的前端 origin，無萬用符號，不允許跨站 cookie。`GET /healthz` 可匿名查詢健康狀態，不返回 key。請勿把模型或服務 API key 交給瀏覽器。
 

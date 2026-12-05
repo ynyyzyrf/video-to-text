@@ -46,7 +46,7 @@ class Runner:
             raise ValueError("無效任務 ID")
         return self.root / job_id
 
-    def create(self, filename: str, owner_id: str = "local") -> dict:
+    def create(self, filename: str, owner_id: str = "local", owner_name: str = "") -> dict:
         job_id = uuid.uuid4().hex
         folder = self.directory(job_id)
         (folder / "media").mkdir(parents=True)
@@ -55,6 +55,8 @@ class Runner:
                  "llm_requests": 0, "transcript_available": False, "summary_available": False,
                  "coverage": "unverified", "long_audio_acceptance": "pending",
                  "timings_seconds": {}, "temporary_media_cleaned": False}
+        if owner_name:
+            state['owner_name'] = owner_name
         self.store.create(state)
         return state
 
